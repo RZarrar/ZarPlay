@@ -1,0 +1,901 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ZarPlay</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #f3f4f6; /* gray-100 */
+            --text-color: #1f2937; /* gray-800 */
+            --sidebar-bg: rgba(229, 231, 235, 0.95); /* gray-200/95 */
+            --control-bg: rgba(229, 231, 235, 0.95); /* gray-200/95 */
+            --border-color: #d1d5db; /* gray-300 */
+            --hover-bg: #d1d5db; /* gray-300 */
+            --range-track-bg: #e5e7eb; /* gray-200 */
+            --range-thumb-bg: #ef4444; /* red-500 */
+            --range-progress-bg: #ef4444; /* red-500 */
+            --active-link-bg: #e0e7ff; /* indigo-100 */
+            --active-link-text: #4338ca; /* indigo-700 */
+            --active-playlist-bg: #dbeafe; /* blue-100 */
+            --active-playlist-border: #3b82f6; /* blue-500 */
+            --modal-bg: #ffffff;
+        }
+
+        html.dark {
+            --bg-color: #111827; /* gray-900 */
+            --text-color: #f9fafb; /* gray-50 */
+            --sidebar-bg: rgba(31, 41, 55, 0.95); /* gray-800/95 */
+            --control-bg: rgba(31, 41, 55, 0.95); /* gray-800/95 */
+            --border-color: #4b5563; /* gray-600 */
+            --hover-bg: #374151; /* gray-700 */
+            --range-track-bg: #4b5563; /* gray-600 */
+            --modal-bg: #1f2937; /* gray-800 */
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            transition: background-color 0.3s, color 0.3s;
+        }
+
+        /* --- Custom Range Input Styles --- */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 6px;
+            background: transparent; /* Background is now set by JS */
+            border-radius: 9999px;
+            outline: none;
+            cursor: pointer;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            background: var(--range-thumb-bg);
+            border-radius: 50%;
+            border: none;
+            margin-top: -5px; /* Center thumb */
+        }
+        input[type="range"]::-moz-range-thumb {
+            width: 16px;
+            height: 16px;
+            background: var(--range-thumb-bg);
+            border-radius: 50%;
+            border: none;
+        }
+        
+        /* --- General UI Element Styles --- */
+        .player-controls-disabled { opacity: 0.5; pointer-events: none; }
+        .sidebar-link-active { background-color: var(--active-link-bg); color: var(--active-link-text); font-weight: 600; }
+        .playlist-item-active { background-color: var(--active-playlist-bg); border-left-color: var(--active-playlist-border); }
+        .control-btn-active { color: #4f46e5; }
+        .main-content-view { display: none; }
+        .main-content-view.active { display: block; }
+        #home-view.active { display: flex; }
+        
+        /* --- Settings Toggle Switch --- */
+        .toggle-switch { position: relative; display: inline-block; width: 50px; height: 28px; }
+        .toggle-switch input { opacity: 0; width: 0; height: 0; }
+        .toggle-slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #ccc; transition: .4s; border-radius: 28px; }
+        .toggle-slider:before { position: absolute; content: ""; height: 20px; width: 20px; left: 4px; bottom: 4px; background-color: white; transition: .4s; border-radius: 50%; }
+        input:checked + .toggle-slider { background-color: #4f46e5; }
+        input:checked + .toggle-slider:before { transform: translateX(22px); }
+
+        /* Shake animation for upload button */
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+        .shake {
+            animation: shake 0.82s cubic-bezier(.36,.07,.19,.97) both;
+        }
+        .color-swatch {
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            cursor: pointer;
+            border: 2px solid transparent;
+            transition: border-color 0.2s;
+        }
+        .color-swatch.selected {
+            border-color: var(--text-color);
+        }
+        .dragging {
+            opacity: 0.5;
+            background: var(--active-playlist-bg);
+        }
+        /* Vertical EQ Slider */
+        input[type=range].eq-slider {
+            -webkit-appearance: slider-vertical;
+            width: 8px;
+            height: 100px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="flex h-screen relative">
+        <!-- Sidebar -->
+        <aside id="sidebar" class="absolute md:relative z-30 w-64 p-4 flex flex-col transition-transform duration-300 shrink-0 -translate-x-full md:translate-x-0" style="background-color: var(--sidebar-bg); height: 100vh;">
+            <div class="flex items-center justify-between mb-6">
+                <h1 class="text-xl font-bold">ZarPlay</h1>
+                <button id="sidebar-close-btn" class="p-1 rounded-full md:hidden" style="--hover-bg: var(--hover-bg);"><svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg></button>
+            </div>
+            <div class="relative mb-4">
+                <input id="search-input" type="search" placeholder="Search in library..." class="w-full pl-10 pr-4 py-2 rounded-md bg-white dark:bg-gray-700 dark:border-gray-600 border focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none"><svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg></div>
+            </div>
+            <nav class="flex-grow">
+                <ul>
+                    <li class="mb-2"><a href="#" data-view="home" class="sidebar-link flex items-center p-2 rounded-md"><svg class="w-6 h-6 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"></path></svg>Home</a></li>
+                    <li class="mb-2"><a href="#" data-view="playlist" class="sidebar-link flex items-center p-2 rounded-md" style="--hover-bg: var(--hover-bg);"><svg class="w-6 h-6 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-3v13M9 19c0 1.1-.895 2-2 2s-2-.9-2-2 .9-2 2-2 2 .9 2 2zm12-3c0 1.1-.895 2-2 2s-2-.9-2-2 .9-2 2-2 2 .9 2 2zM9 6l12-3"></path></svg>Music library</a></li>
+                    <li class="mb-2"><a href="#" data-view="playlist" class="sidebar-link flex items-center p-2 rounded-md" style="--hover-bg: var(--hover-bg);"><svg class="w-6 h-6 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16"></path></svg>Play queue</a></li>
+                </ul>
+            </nav>
+            <div><a href="#" id="settings-link" class="flex items-center p-2 rounded-md" style="--hover-bg: var(--hover-bg);"><svg class="w-6 h-6 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.096 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>Settings</a></div>
+        </aside>
+
+        <!-- Sidebar Overlay -->
+        <div id="sidebar-overlay" class="fixed inset-0 bg-black bg-opacity-50 z-20 hidden md:hidden"></div>
+
+        <!-- Main Content -->
+        <div class="flex-1 flex flex-col w-full">
+            <header class="p-4 flex items-center">
+                <button id="menu-btn" class="p-1 rounded-full mr-4 md:hidden" style="--hover-bg: var(--hover-bg);"><svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg></button>
+                <h2 id="main-title" class="text-2xl font-bold">Home</h2>
+                <div id="sleep-timer-display" class="ml-auto text-sm hidden items-center gap-1"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg><span id="sleep-timer-value"></span></div>
+            </header>
+            <main class="flex-1 p-4 md:p-8 overflow-y-auto">
+                <div id="home-view" class="main-content-view active text-center h-full flex-col items-center justify-center">
+                    <div class="w-48 h-48 mx-auto mb-6">
+                        <img src="https://iili.io/F65qFlS.webp" alt="ZarPlay Logo" class="w-full h-full object-contain rounded-full">
+                    </div>
+                    <h3 class="text-2xl font-semibold mb-2">Meet the new ZarPlay</h3>
+                    <p class="text-gray-600 dark:text-gray-400 mb-6">Use this app to play your audio files and explore your personal libraries.</p>
+                    <button id="open-files-btn" class="bg-indigo-600 text-white font-semibold px-5 py-2.5 rounded-md hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 flex items-center justify-center mx-auto"><svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 19a2 2 0 01-2-2V7a2 2 0 012-2h4l2 2h4a2 2 0 012 2v1M5 19h14a2 2 0 002-2v-5a2 2 0 00-2-2H9a2 2 0 00-2 2v5a2 2 0 01-2 2z"></path></svg>Open file(s)</button>
+                    <input type="file" id="file-input" class="hidden" accept="audio/*" multiple>
+                </div>
+                <div id="playlist-view" class="main-content-view"><ol id="playlist-list" class="space-y-2"></ol></div>
+            </main>
+
+            <!-- Footer Player Controls -->
+            <footer class="p-3 border-t shrink-0" style="background-color: var(--control-bg); border-color: var(--border-color);">
+                <audio id="audio-player"></audio>
+                <canvas id="visualizer" class="w-full h-10 mb-2"></canvas>
+                <div id="player-controls" class="player-controls-disabled">
+                    <div class="w-full text-center mb-2 md:hidden"><p id="footer-track-title-mobile" class="font-semibold truncate"></p></div>
+                    <div class="flex items-center gap-3 mb-2">
+                        <span id="current-time" class="text-sm w-12 text-right">0:00</span>
+                        <input type="range" id="progress-bar" value="0" min="0" max="100" class="flex-grow">
+                        <span id="total-time" class="text-sm w-12 text-left">0:00</span>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <div class="hidden md:flex items-center w-1/3"><p id="footer-track-title" class="font-semibold truncate"></p></div>
+                        <div class="w-full md:w-1/3 flex items-center justify-center gap-3">
+                            <button id="shuffle-btn" class="p-2 rounded-full" style="--hover-bg: var(--hover-bg);"><svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-6 6-4-4-6 6"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 9h4v4"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15v-4h4"></path></svg></button>
+                            <button id="prev-btn" class="p-2 rounded-full" style="--hover-bg: var(--hover-bg);"><svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 19l-7-7 7-7m8 14l-7-7 7-7"></path></svg></button>
+                            <button id="play-pause-btn" class="p-3 rounded-full bg-indigo-600 text-white shadow-md hover:bg-indigo-700"><svg id="play-icon" class="w-8 h-8" fill="currentColor" viewBox="0 0 20 20"><path d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z"></path></svg><svg id="pause-icon" class="w-8 h-8 hidden" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zM7 8a1 1 0 012 0v4a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v4a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd"></path></svg></button>
+                            <button id="next-btn" class="p-2 rounded-full" style="--hover-bg: var(--hover-bg);"><svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"></path></svg></button>
+                            <button id="repeat-btn" class="p-2 rounded-full" style="--hover-bg: var(--hover-bg);"><svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h5M20 20v-5h-5M4 4l5 5M20 20l-5-5"></path></svg></button>
+                        </div>
+                        <div class="hidden md:flex items-center justify-end gap-3 w-1/3">
+                             <div class="flex items-center gap-2 w-32">
+                                <svg id="volume-icon" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"></path></svg>
+                                <input type="range" id="volume-slider" min="0" max="1" step="0.01" value="1" class="w-full">
+                            </div>
+                            <button id="remove-current-track-btn" class="p-2 rounded-full" style="--hover-bg: var(--hover-bg);"><svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button>
+                            <button id="upload-footer-btn" class="p-2 rounded-full" style="--hover-bg: var(--hover-bg);"><svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg></button>
+                            <div class="relative"><button id="more-options-btn" class="p-2 rounded-full" style="--hover-bg: var(--hover-bg);"><svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h.01M12 12h.01M19 12h.01M6 12a1 1 0 11-2 0 1 1 0 012 0zm7 0a1 1 0 11-2 0 1 1 0 012 0zm7 0a1 1 0 11-2 0 1 1 0 012 0z"></path></svg></button>
+                            <div id="more-options-menu" class="hidden absolute bottom-12 right-0 bg-white dark:bg-gray-700 rounded-md shadow-lg border dark:border-gray-600 w-40">
+                                <a href="#" id="properties-menu-btn" class="block px-4 py-2 text-sm hover:bg-gray-100 dark:hover:bg-gray-600">Properties</a>
+                                <a href="#" id="settings-menu-btn" class="block px-4 py-2 text-sm hover:bg-gray-100 dark:hover:bg-gray-600">Settings</a>
+                            </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </footer>
+        </div>
+    </div>
+    
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50">
+        <div class="p-6 rounded-lg shadow-xl w-full max-w-md mx-4 max-h-[90vh] overflow-y-auto" style="background-color: var(--modal-bg);">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-xl font-semibold">Settings</h3>
+                <button id="settings-close-btn" class="p-1 rounded-full text-2xl" style="--hover-bg: var(--hover-bg);">&times;</button>
+            </div>
+            <div class="space-y-6">
+                <div class="flex items-center justify-between">
+                    <label for="volume-boost-toggle" class="font-medium">Volume Boost (Up to 200%)</label>
+                    <label class="toggle-switch"><input type="checkbox" id="volume-boost-toggle"><span class="toggle-slider"></span></label>
+                </div>
+                <div class="flex items-center justify-between">
+                    <label for="dark-mode-toggle" class="font-medium">Dark Mode</label>
+                    <label class="toggle-switch"><input type="checkbox" id="dark-mode-toggle"><span class="toggle-slider"></span></label>
+                </div>
+                 <div class="space-y-2">
+                    <label class="font-medium">Accent Color</label>
+                    <div id="color-swatches" class="flex items-center gap-3">
+                        <button class="color-swatch selected" style="background-color: #ef4444;" data-color="#ef4444"></button>
+                        <button class="color-swatch" style="background-color: #8b5cf6;" data-color="#8b5cf6"></button>
+                        <button class="color-swatch" style="background-color: #3b82f6;" data-color="#3b82f6"></button>
+                        <button class="color-swatch" style="background-color: #22c55e;" data-color="#22c55e"></button>
+                        <button class="color-swatch" style="background-color: #eab308;" data-color="#eab308"></button>
+                    </div>
+                </div>
+                 <div class="space-y-2">
+                    <label for="playback-speed-slider" class="font-medium">Playback Speed: <span id="playback-speed-value">1.0</span>x</label>
+                    <input type="range" id="playback-speed-slider" min="0.5" max="2" step="0.1" value="1">
+                </div>
+                <div class="flex items-center justify-between">
+                    <label for="crossfade-toggle" class="font-medium">Crossfade</label>
+                    <label class="toggle-switch"><input type="checkbox" id="crossfade-toggle"><span class="toggle-slider"></span></label>
+                </div>
+                <div id="crossfade-options" class="space-y-2 hidden">
+                     <label for="crossfade-slider" class="font-medium">Crossfade Duration: <span id="crossfade-value">2</span>s</label>
+                    <input type="range" id="crossfade-slider" min="1" max="10" step="1" value="2">
+                </div>
+                 <div class="space-y-2">
+                    <label class="font-medium">Equalizer</label>
+                    <select id="eq-presets" class="w-full p-2 rounded-md bg-white dark:bg-gray-700 dark:border-gray-600 border">
+                        <option value="custom">Custom</option>
+                        <option value="flat">Flat</option>
+                        <option value="bass-boost">Bass Boost</option>
+                        <option value="vocal-boost">Vocal Boost</option>
+                        <option value="rock">Rock</option>
+                        <option value="pop">Pop</option>
+                    </select>
+                </div>
+                <div>
+                    <button id="clear-playlist-btn" class="w-full bg-red-600 text-white font-semibold px-5 py-2.5 rounded-md hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500">Clear & Reset Playlist</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- Properties Modal -->
+    <div id="properties-modal" class="hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50">
+        <div class="p-6 rounded-lg shadow-xl w-full max-w-md mx-4" style="background-color: var(--modal-bg);">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-xl font-semibold">Track Properties</h3>
+                <button id="properties-close-btn" class="p-1 rounded-full text-2xl" style="--hover-bg: var(--hover-bg);">&times;</button>
+            </div>
+            <div id="properties-content" class="space-y-2 text-sm"></div>
+        </div>
+    </div>
+
+    <script>
+    document.addEventListener('DOMContentLoaded', () => {
+        // --- DOM Elements ---
+        const audioPlayer = document.getElementById('audio-player');
+        const fileInput = document.getElementById('file-input');
+        const openFilesBtn = document.getElementById('open-files-btn');
+        const uploadFooterBtn = document.getElementById('upload-footer-btn');
+        const searchInput = document.getElementById('search-input');
+        const sidebar = document.getElementById('sidebar');
+        const sidebarOverlay = document.getElementById('sidebar-overlay');
+        const menuBtn = document.getElementById('menu-btn');
+        const sidebarCloseBtn = document.getElementById('sidebar-close-btn');
+        const visualizerCanvas = document.getElementById('visualizer');
+        
+        const mainViews = document.querySelectorAll('.main-content-view');
+        const mainTitle = document.getElementById('main-title');
+        const playlistList = document.getElementById('playlist-list');
+        
+        const playerControls = document.getElementById('player-controls');
+        const playPauseBtn = document.getElementById('play-pause-btn');
+        const playIcon = document.getElementById('play-icon');
+        const pauseIcon = document.getElementById('pause-icon');
+        const nextBtn = document.getElementById('next-btn');
+        const prevBtn = document.getElementById('prev-btn');
+        const shuffleBtn = document.getElementById('shuffle-btn');
+        const repeatBtn = document.getElementById('repeat-btn');
+        const footerTrackTitle = document.getElementById('footer-track-title');
+        const footerTrackTitleMobile = document.getElementById('footer-track-title-mobile');
+        const removeCurrentTrackBtn = document.getElementById('remove-current-track-btn');
+        
+        const progressBar = document.getElementById('progress-bar');
+        const currentTimeEl = document.getElementById('current-time');
+        const totalTimeEl = document.getElementById('total-time');
+
+        const volumeSlider = document.getElementById('volume-slider');
+        const sidebarLinks = document.querySelectorAll('.sidebar-link');
+        
+        // Settings Modal
+        const settingsModal = document.getElementById('settings-modal');
+        const settingsLink = document.getElementById('settings-link');
+        const moreOptionsBtn = document.getElementById('more-options-btn');
+        const moreOptionsMenu = document.getElementById('more-options-menu');
+        const propertiesMenuBtn = document.getElementById('properties-menu-btn');
+        const settingsMenuBtn = document.getElementById('settings-menu-btn');
+        const settingsCloseBtn = document.getElementById('settings-close-btn');
+        const volumeBoostToggle = document.getElementById('volume-boost-toggle');
+        const darkModeToggle = document.getElementById('dark-mode-toggle');
+        const colorSwatches = document.getElementById('color-swatches');
+        const clearPlaylistBtn = document.getElementById('clear-playlist-btn');
+        const playbackSpeedSlider = document.getElementById('playback-speed-slider');
+        const playbackSpeedValue = document.getElementById('playback-speed-value');
+        const crossfadeToggle = document.getElementById('crossfade-toggle');
+        const crossfadeOptions = document.getElementById('crossfade-options');
+        const crossfadeSlider = document.getElementById('crossfade-slider');
+        const crossfadeValue = document.getElementById('crossfade-value');
+        const eqPresets = document.getElementById('eq-presets');
+
+        // Properties Modal
+        const propertiesModal = document.getElementById('properties-modal');
+        const propertiesCloseBtn = document.getElementById('properties-close-btn');
+        const propertiesContent = document.getElementById('properties-content');
+
+        // --- Web Audio API State ---
+        let audioContext, gainNode, audioSource, analyser, visualizerId;
+        let dataArray, bufferLength;
+        let eqBands = [];
+        
+        // --- App State ---
+        let playlist = [];
+        let originalPlaylist = [];
+        let currentTrackIndex = 0;
+        let isPlaying = false;
+        let isSeeking = false;
+        let isShuffled = false;
+        let repeatMode = 'none'; // 'none', 'one', 'all'
+        let currentView = 'home';
+        let previousView = 'home';
+        let dragStartIndex;
+
+        // --- Functions ---
+        
+        function setupAudioContext() {
+            if (audioContext) return;
+            audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            
+            // Create EQ bands
+            const frequencies = [60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000];
+            eqBands = frequencies.map(freq => {
+                const band = audioContext.createBiquadFilter();
+                band.type = 'peaking';
+                band.frequency.value = freq;
+                band.Q.value = 1;
+                band.gain.value = 0;
+                return band;
+            });
+
+            // Connect EQ bands in series
+            for(let i = 0; i < eqBands.length - 1; i++) {
+                eqBands[i].connect(eqBands[i+1]);
+            }
+
+            gainNode = audioContext.createGain();
+            analyser = audioContext.createAnalyser();
+            analyser.fftSize = 256;
+            bufferLength = analyser.frequencyBinCount;
+            dataArray = new Uint8Array(bufferLength);
+
+            audioSource = audioContext.createMediaElementSource(audioPlayer);
+            audioSource.connect(eqBands[0]);
+            eqBands[eqBands.length - 1].connect(analyser);
+            analyser.connect(gainNode).connect(audioContext.destination);
+            
+            drawVisualizer();
+        }
+
+        function drawVisualizer() {
+            visualizerId = requestAnimationFrame(drawVisualizer);
+            analyser.getByteFrequencyData(dataArray);
+
+            const canvasCtx = visualizerCanvas.getContext('2d');
+            const { width, height } = visualizerCanvas;
+            canvasCtx.clearRect(0, 0, width, height);
+
+            const barWidth = (width / bufferLength) * 2.5;
+            let x = 0;
+            const accentColor = getComputedStyle(document.documentElement).getPropertyValue('--range-progress-bg').trim();
+
+            for (let i = 0; i < bufferLength; i++) {
+                const barHeight = dataArray[i] / 2;
+                canvasCtx.fillStyle = accentColor;
+                canvasCtx.fillRect(x, height - barHeight, barWidth, barHeight);
+                x += barWidth + 1;
+            }
+        }
+
+        function updateRangeInputBackground(input) {
+            const value = (input.value - input.min) / (input.max - input.min) * 100;
+            const progressBg = getComputedStyle(document.documentElement).getPropertyValue('--range-progress-bg').trim();
+            const trackBg = getComputedStyle(document.documentElement).getPropertyValue('--range-track-bg').trim();
+            input.style.background = `linear-gradient(to right, ${progressBg} ${value}%, ${trackBg} ${value}%)`;
+        }
+
+        function switchView(viewName, force = false) {
+            if (viewName === 'playlist' && playlist.length === 0 && !force) {
+                openFilesBtn.classList.add('shake');
+                setTimeout(() => openFilesBtn.classList.remove('shake'), 820);
+                return;
+            }
+
+            if (viewName === currentView && !force) return;
+            
+            previousView = currentView;
+            currentView = viewName;
+
+            mainViews.forEach(view => view.classList.remove('active'));
+            const targetView = document.getElementById(`${viewName}-view`);
+            if (targetView) {
+                targetView.classList.add('active');
+            }
+            
+            mainTitle.textContent = viewName.charAt(0).toUpperCase() + viewName.slice(1);
+            if(viewName === 'playlist') mainTitle.textContent = 'Music Library';
+
+            sidebarLinks.forEach(link => {
+                link.classList.remove('sidebar-link-active');
+                if (link.dataset.view === viewName) {
+                    link.classList.add('sidebar-link-active');
+                }
+            });
+            
+            if (window.innerWidth < 768) {
+                sidebar.classList.add('-translate-x-full');
+                sidebarOverlay.classList.add('hidden');
+            }
+        }
+        
+        function formatTime(seconds) {
+            if (isNaN(seconds)) return '0:00';
+            const minutes = Math.floor(seconds / 60);
+            const secs = Math.floor(seconds % 60);
+            return `${minutes}:${secs < 10 ? '0' : ''}${secs}`;
+        }
+
+        function renderPlaylist(filteredList = playlist) {
+            playlistList.innerHTML = '';
+            filteredList.forEach(track => {
+                const indexInFullPlaylist = playlist.indexOf(track);
+                const li = document.createElement('li');
+                li.className = `p-3 flex items-center justify-between cursor-pointer border-l-4 border-transparent hover:bg-gray-200 dark:hover:bg-gray-700 rounded-r-md group`;
+                li.dataset.index = indexInFullPlaylist;
+                li.draggable = true;
+                
+                const trackName = track.file.name.replace(/\.[^/.]+$/, "");
+                
+                li.innerHTML = `
+                    <div class="flex items-center overflow-hidden">
+                        <div class="track-status-icon w-8 h-8 flex items-center justify-center text-gray-600 dark:text-gray-400 shrink-0">
+                            <span class="track-number">${indexInFullPlaylist + 1}</span>
+                            <svg class="track-play-icon hidden w-6 h-6" fill="currentColor" viewBox="0 0 20 20"><path d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z"></path></svg>
+                            <svg class="track-pause-icon hidden w-6 h-6" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zM7 8a1 1 0 012 0v4a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v4a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd"></path></svg>
+                        </div>
+                        <p class="font-medium ml-4 truncate">${trackName}</p>
+                    </div>
+                    <div class="flex items-center">
+                        <span class="track-duration text-sm text-gray-500 mr-4">${track.duration ? formatTime(track.duration) : '--:--'}</span>
+                        <button class="remove-track-btn p-2 rounded-full opacity-0 group-hover:opacity-100 transition-opacity text-gray-500 hover:text-red-500">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                        </button>
+                    </div>
+                `;
+                
+                li.querySelector('.remove-track-btn').addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    removeTrack(indexInFullPlaylist);
+                });
+
+                li.addEventListener('click', () => {
+                    if (currentTrackIndex === indexInFullPlaylist) {
+                        togglePlayPause();
+                    } else {
+                        playTrack(indexInFullPlaylist);
+                    }
+                });
+                playlistList.appendChild(li);
+            });
+            updateActiveTrackInList();
+        }
+
+        function removeTrack(indexToRemove) {
+            const wasPlaying = isPlaying && currentTrackIndex === indexToRemove;
+
+            const trackToRemove = playlist[indexToRemove];
+            const originalIndex = originalPlaylist.findIndex(t => t.url === trackToRemove.url);
+            if(originalIndex > -1) originalPlaylist.splice(originalIndex, 1);
+            playlist.splice(indexToRemove, 1);
+
+            if (playlist.length === 0) {
+                audioPlayer.src = '';
+                footerTrackTitle.textContent = '';
+                footerTrackTitleMobile.textContent = '';
+                playerControls.classList.add('player-controls-disabled');
+                switchView('home', true);
+                savePlaylist();
+                return;
+            }
+
+            if (currentTrackIndex === indexToRemove) {
+                currentTrackIndex = indexToRemove % playlist.length;
+                playTrack(currentTrackIndex);
+                if (!wasPlaying) audioPlayer.pause();
+            } else if (currentTrackIndex > indexToRemove) {
+                currentTrackIndex--;
+            }
+            
+            renderPlaylist();
+            savePlaylist();
+        }
+
+        function updateActiveTrackInList() {
+            document.querySelectorAll('#playlist-list li').forEach((li) => {
+                const index = parseInt(li.dataset.index);
+                const statusIcon = li.querySelector('.track-status-icon');
+                const number = statusIcon.querySelector('.track-number');
+                const play = statusIcon.querySelector('.track-play-icon');
+                const pause = statusIcon.querySelector('.track-pause-icon');
+
+                number.classList.add('hidden');
+                play.classList.add('hidden');
+                pause.classList.add('hidden');
+
+                li.classList.remove('playlist-item-active', 'text-indigo-600');
+
+                if (index === currentTrackIndex) {
+                    li.classList.add('playlist-item-active', 'text-indigo-600');
+                    if (isPlaying) {
+                        pause.classList.remove('hidden');
+                    } else {
+                        play.classList.remove('hidden');
+                    }
+                } else {
+                    number.classList.remove('hidden');
+                    number.textContent = index + 1;
+                }
+            });
+        }
+
+        function playTrack(index) {
+            if (index < 0 || index >= playlist.length) return;
+            
+            currentTrackIndex = index;
+            const track = playlist[currentTrackIndex];
+            audioPlayer.src = track.url;
+            
+            const trackName = track.file.name.replace(/\.[^/.]+$/, "");
+            footerTrackTitle.textContent = trackName;
+            footerTrackTitleMobile.textContent = trackName;
+
+            audioPlayer.load();
+            audioPlayer.play();
+        }
+        
+        function handleFiles(files) {
+            if (files.length === 0) return;
+            setupAudioContext();
+            
+            const newTracks = Array.from(files).map(file => ({ file: file, url: URL.createObjectURL(file), duration: 0 }));
+            
+            newTracks.forEach(track => {
+                const tempAudio = new Audio();
+                tempAudio.src = track.url;
+                tempAudio.addEventListener('loadedmetadata', () => {
+                    track.duration = tempAudio.duration;
+                    renderPlaylist();
+                    savePlaylist();
+                });
+            });
+
+            playlist.push(...newTracks);
+            originalPlaylist.push(...newTracks);
+            
+            playerControls.classList.remove('player-controls-disabled');
+            switchView('playlist', true);
+            renderPlaylist();
+            if (!isPlaying) {
+                playTrack(playlist.length - newTracks.length);
+            }
+            savePlaylist();
+        }
+
+        function togglePlayPause() {
+            if (!audioPlayer.src) return;
+            if (audioContext.state === 'suspended') { audioContext.resume(); }
+            isPlaying ? audioPlayer.pause() : audioPlayer.play();
+        }
+
+        function updatePlayPauseUI(playing) {
+            isPlaying = playing;
+            playIcon.classList.toggle('hidden', playing);
+            pauseIcon.classList.toggle('hidden', !playing);
+            updateActiveTrackInList();
+        }
+
+        function playNext() { playTrack((currentTrackIndex + 1) % playlist.length); }
+        function playPrev() { playTrack((currentTrackIndex - 1 + playlist.length) % playlist.length); }
+
+        function toggleShuffle() {
+            isShuffled = !isShuffled;
+            shuffleBtn.classList.toggle('control-btn-active', isShuffled);
+            
+            if (isShuffled) {
+                const currentTrack = playlist[currentTrackIndex];
+                const rest = playlist.filter((_, i) => i !== currentTrackIndex);
+                for (let i = rest.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [rest[i], rest[j]] = [rest[j], rest[i]];
+                }
+                playlist = [currentTrack, ...rest];
+                currentTrackIndex = 0;
+            } else {
+                const currentFile = playlist[currentTrackIndex].file;
+                playlist = [...originalPlaylist];
+                currentTrackIndex = playlist.findIndex(track => track.file === currentFile);
+            }
+            renderPlaylist();
+        }
+
+        function toggleRepeat() {
+            const icons = ['M4 4v5h5M20 20v-5h-5M4 4l5 5M20 20l-5-5', 'M17 10H3l4-4m0 8H21l-4 4', 'M17 10H3l4-4m0 8H21l-4 4" /><path d="M10 11V7" /><path d="M10 7a2 2 0 10-4 0v4'];
+            const modes = ['none', 'all', 'one'];
+            const currentIndex = modes.indexOf(repeatMode);
+            const nextIndex = (currentIndex + 1) % modes.length;
+            repeatMode = modes[nextIndex];
+            
+            repeatBtn.classList.toggle('control-btn-active', repeatMode !== 'none');
+            repeatBtn.querySelector('svg').innerHTML = `<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="${icons[nextIndex]}"></path>`;
+        }
+        
+        function openSettings() { settingsModal.classList.remove('hidden'); }
+        function closeSettings() { settingsModal.classList.add('hidden'); }
+
+        function saveSettings() {
+            const settings = {
+                darkMode: darkModeToggle.checked,
+                volumeBoost: volumeBoostToggle.checked,
+                accentColor: document.documentElement.style.getPropertyValue('--range-progress-bg') || '#ef4444',
+                playbackSpeed: playbackSpeedSlider.value,
+                crossfade: crossfadeToggle.checked,
+                crossfadeDuration: crossfadeSlider.value,
+                eqPreset: eqPresets.value
+            };
+            localStorage.setItem('zarPlaySettings', JSON.stringify(settings));
+        }
+
+        function loadSettings() {
+            const settings = JSON.parse(localStorage.getItem('zarPlaySettings'));
+            if (settings) {
+                darkModeToggle.checked = settings.darkMode;
+                document.documentElement.classList.toggle('dark', settings.darkMode);
+                
+                volumeBoostToggle.checked = settings.volumeBoost;
+                volumeSlider.max = settings.volumeBoost ? 2 : 1;
+
+                document.documentElement.style.setProperty('--range-thumb-bg', settings.accentColor);
+                document.documentElement.style.setProperty('--range-progress-bg', settings.accentColor);
+                
+                colorSwatches.querySelector('.selected')?.classList.remove('selected');
+                colorSwatches.querySelector(`[data-color="${settings.accentColor}"]`)?.classList.add('selected');
+
+                playbackSpeedSlider.value = settings.playbackSpeed || 1;
+                playbackSpeedValue.textContent = parseFloat(playbackSpeedSlider.value).toFixed(1);
+                audioPlayer.playbackRate = playbackSpeedSlider.value;
+
+                crossfadeToggle.checked = settings.crossfade || false;
+                crossfadeOptions.classList.toggle('hidden', !crossfadeToggle.checked);
+                crossfadeSlider.value = settings.crossfadeDuration || 2;
+                crossfadeValue.textContent = crossfadeSlider.value;
+
+                eqPresets.value = settings.eqPreset || 'flat';
+                applyEqPreset(eqPresets.value);
+
+                updateRangeInputBackground(progressBar);
+                updateRangeInputBackground(volumeSlider);
+                updateRangeInputBackground(playbackSpeedSlider);
+                updateRangeInputBackground(crossfadeSlider);
+            }
+        }
+
+        function savePlaylist() {
+            const serializablePlaylist = playlist.map(track => ({ name: track.file.name, type: track.file.type }));
+            localStorage.setItem('zarPlayPlaylist', JSON.stringify(serializablePlaylist));
+        }
+        
+        function applyEqPreset(preset) {
+            const presets = {
+                'flat': [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                'bass-boost': [6, 5, 4, 2, 1, 0, 0, 0, 0, 0],
+                'vocal-boost': [0, 0, 0, 1, 2, 4, 4, 2, 1, 0],
+                'rock': [4, 2, -2, -4, -2, 2, 4, 5, 5, 6],
+                'pop': [-2, -1, 0, 2, 4, 4, 2, 0, -1, -2]
+            };
+            const gains = presets[preset] || presets['flat'];
+            eqBands.forEach((band, i) => {
+                band.gain.value = gains[i];
+            });
+        }
+
+        // --- Event Listeners ---
+        menuBtn.addEventListener('click', () => {
+            sidebar.classList.remove('-translate-x-full');
+            sidebarOverlay.classList.remove('hidden');
+        });
+        sidebarCloseBtn.addEventListener('click', () => {
+            sidebar.classList.add('-translate-x-full');
+            sidebarOverlay.classList.add('hidden');
+        });
+        sidebarOverlay.addEventListener('click', () => {
+            sidebar.classList.add('-translate-x-full');
+            sidebarOverlay.classList.add('hidden');
+        });
+        
+        openFilesBtn.addEventListener('click', () => fileInput.click());
+        uploadFooterBtn.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', (e) => handleFiles(e.target.files));
+
+        playPauseBtn.addEventListener('click', togglePlayPause);
+        nextBtn.addEventListener('click', playNext);
+        prevBtn.addEventListener('click', playPrev);
+        shuffleBtn.addEventListener('click', toggleShuffle);
+        repeatBtn.addEventListener('click', toggleRepeat);
+        removeCurrentTrackBtn.addEventListener('click', () => {
+            if (playlist.length > 0) {
+                removeTrack(currentTrackIndex);
+            }
+        });
+
+        audioPlayer.addEventListener('play', () => updatePlayPauseUI(true));
+        audioPlayer.addEventListener('pause', () => updatePlayPauseUI(false));
+        audioPlayer.addEventListener('timeupdate', () => {
+            if (!isSeeking) {
+                progressBar.value = audioPlayer.currentTime;
+                updateRangeInputBackground(progressBar);
+            }
+            currentTimeEl.textContent = formatTime(audioPlayer.currentTime);
+            
+            // Crossfade logic
+            const duration = audioPlayer.duration;
+            if (crossfadeToggle.checked && duration - audioPlayer.currentTime < crossfadeSlider.value) {
+                gainNode.gain.setValueAtTime(gainNode.gain.value, audioContext.currentTime);
+                gainNode.gain.linearRampToValueAtTime(0, audioContext.currentTime + parseFloat(crossfadeSlider.value));
+            }
+        });
+        audioPlayer.addEventListener('ended', () => {
+            if (repeatMode === 'one') { playTrack(currentTrackIndex); } 
+            else if (repeatMode === 'all' || currentTrackIndex < playlist.length - 1 || isShuffled) { playNext(); }
+            else { updatePlayPauseUI(false); }
+        });
+
+        audioPlayer.addEventListener('loadedmetadata', () => {
+            totalTimeEl.textContent = formatTime(audioPlayer.duration);
+            progressBar.max = audioPlayer.duration;
+            updateRangeInputBackground(progressBar);
+            updateActiveTrackInList();
+        });
+        
+        progressBar.addEventListener('input', (e) => { isSeeking = true; updateRangeInputBackground(e.target); });
+        progressBar.addEventListener('change', (e) => { audioPlayer.currentTime = e.target.value; isSeeking = false; });
+
+        volumeSlider.addEventListener('input', (e) => {
+            if (gainNode) gainNode.gain.value = e.target.value;
+            updateRangeInputBackground(e.target);
+        });
+        
+        sidebarLinks.forEach(link => link.addEventListener('click', (e) => { e.preventDefault(); switchView(link.dataset.view); }));
+        
+        moreOptionsBtn.addEventListener('click', () => moreOptionsMenu.classList.toggle('hidden'));
+        settingsMenuBtn.addEventListener('click', () => {
+            openSettings();
+            moreOptionsMenu.classList.add('hidden');
+        });
+        propertiesMenuBtn.addEventListener('click', () => {
+            if (playlist.length > 0) {
+                const track = playlist[currentTrackIndex];
+                propertiesContent.innerHTML = `
+                    <p><strong>File Name:</strong> ${track.file.name}</p>
+                    <p><strong>File Size:</strong> ${(track.file.size / 1024 / 1024).toFixed(2)} MB</p>
+                    <p><strong>File Type:</strong> ${track.file.type}</p>
+                    <p><strong>Duration:</strong> ${formatTime(track.duration)}</p>
+                `;
+                propertiesModal.classList.remove('hidden');
+            }
+            moreOptionsMenu.classList.add('hidden');
+        });
+        propertiesCloseBtn.addEventListener('click', () => propertiesModal.classList.add('hidden'));
+
+        settingsLink.addEventListener('click', openSettings);
+        settingsCloseBtn.addEventListener('click', closeSettings);
+
+        volumeBoostToggle.addEventListener('change', (e) => {
+            const isBoosted = e.target.checked;
+            volumeSlider.max = isBoosted ? 2 : 1;
+            if (volumeSlider.value > 1 && !isBoosted) {
+                volumeSlider.value = 1;
+            }
+            if (gainNode) gainNode.gain.value = volumeSlider.value;
+            updateRangeInputBackground(volumeSlider);
+            saveSettings();
+        });
+
+        darkModeToggle.addEventListener('change', (e) => {
+            document.documentElement.classList.toggle('dark', e.target.checked);
+            saveSettings();
+        });
+        
+        colorSwatches.addEventListener('click', (e) => {
+            const target = e.target.closest('.color-swatch');
+            if (!target) return;
+
+            const newColor = target.dataset.color;
+            document.documentElement.style.setProperty('--range-thumb-bg', newColor);
+            document.documentElement.style.setProperty('--range-progress-bg', newColor);
+            
+            document.querySelectorAll('input[type="range"]').forEach(updateRangeInputBackground);
+
+            colorSwatches.querySelector('.selected').classList.remove('selected');
+            target.classList.add('selected');
+            saveSettings();
+        });
+
+        playbackSpeedSlider.addEventListener('input', (e) => {
+            audioPlayer.playbackRate = e.target.value;
+            playbackSpeedValue.textContent = parseFloat(e.target.value).toFixed(1);
+            updateRangeInputBackground(playbackSpeedSlider);
+            saveSettings();
+        });
+        
+        crossfadeToggle.addEventListener('change', (e) => {
+            crossfadeOptions.classList.toggle('hidden', !e.target.checked);
+            saveSettings();
+        });
+
+        crossfadeSlider.addEventListener('input', (e) => {
+            crossfadeValue.textContent = e.target.value;
+            updateRangeInputBackground(crossfadeSlider);
+            saveSettings();
+        });
+
+        eqPresets.addEventListener('change', (e) => {
+            applyEqPreset(e.target.value);
+            saveSettings();
+        });
+
+        clearPlaylistBtn.addEventListener('click', () => {
+            playlist = [];
+            originalPlaylist = [];
+            audioPlayer.src = '';
+            footerTrackTitle.textContent = '';
+            footerTrackTitleMobile.textContent = '';
+            playerControls.classList.add('player-controls-disabled');
+            updatePlayPauseUI(false);
+            switchView('home', true);
+            closeSettings();
+            savePlaylist();
+        });
+
+        searchInput.addEventListener('input', (e) => {
+            const searchTerm = e.target.value.toLowerCase();
+            const filtered = originalPlaylist.filter(track => track.file.name.toLowerCase().includes(searchTerm));
+            renderPlaylist(filtered);
+        });
+        
+        document.addEventListener('click', (e) => {
+            if (!moreOptionsBtn.contains(e.target) && !moreOptionsMenu.contains(e.target)) {
+                moreOptionsMenu.classList.add('hidden');
+            }
+        });
+
+        // Initialize
+        loadSettings();
+        updateRangeInputBackground(progressBar);
+        updateRangeInputBackground(volumeSlider);
+        switchView('home', true); // Force initial view to home
+    });
+    </script>
+</body>
+</ht
